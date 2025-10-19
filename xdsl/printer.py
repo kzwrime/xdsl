@@ -152,10 +152,10 @@ class Printer(BasePrinter):
         self.print_list(op.results, self.print_ssa_value)
         self.print_string(" = ")
 
-    def print_ssa_value(self, value: SSAValue) -> str:
+    def get_ssa_name(self, value: SSAValue) -> str:
         """
-        Print an SSA value in the printer. This assigns a name to the value if the value
-        does not have one in the current printing context.
+        Get an SSA name for the given value in the printer. This assigns a name to the value
+        if the value does not have one in the current printing context.
         If the value has a name hint, it will use it as a prefix, and otherwise assign
         a number as the name. Numbers are assigned in order.
 
@@ -172,7 +172,19 @@ class Printer(BasePrinter):
         else:
             name = self._get_new_valid_name_id()
             self._ssa_values[value] = name
+            
+        return name
 
+    def print_ssa_value(self, value: SSAValue) -> str:
+        """
+        Print an SSA value in the printer. This assigns a name to the value if the value
+        does not have one in the current printing context.
+        If the value has a name hint, it will use it as a prefix, and otherwise assign
+        a number as the name. Numbers are assigned in order.
+
+        Returns the name used for printing the value.
+        """
+        name = self.get_ssa_name(value)
         self.print_string(f"%{name}")
         return name
 
