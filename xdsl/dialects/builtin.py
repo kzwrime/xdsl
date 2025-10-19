@@ -16,6 +16,7 @@ from typing import (
     TypeAlias,
     cast,
     overload,
+    Any,
 )
 
 from immutabledict import immutabledict
@@ -2418,7 +2419,10 @@ class MemRefType(
                 printer.print_attribute(self.layout)
             if not isinstance(self.memory_space, NoneAttr):
                 printer.print_string(", ")
-                printer.print_attribute(self.memory_space)
+                if isa(self.memory_space, IntAttr[int]):
+                    printer.print_string(f"{self.memory_space.data}")
+                else:
+                    printer.print_attribute(self.memory_space)
 
     def get_affine_map(self) -> AffineMap:
         """
