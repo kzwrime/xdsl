@@ -1149,6 +1149,13 @@ class NegfOp(IRDLOperation):
 
 
 @irdl_op_definition
+class RemfOp(FloatingPointLikeBinaryOperation):
+    name = "arith.remf"
+
+    traits = traits_def(Pure())
+
+
+@irdl_op_definition
 class MaximumfOp(FloatingPointLikeBinaryOperation):
     """
     Returns the maximum of the two arguments, treating -0.0 as less than +0.0.
@@ -1273,6 +1280,31 @@ class IndexCastOp(IRDLOperation):
             )
 
 
+@irdl_op_definition
+class IndexCastUIOp(IRDLOperation):
+    name = "arith.index_castui"
+
+    input = operand_def(base(IntegerType) | base(IndexType))
+
+    result = result_def(base(IntegerType) | base(irdl=IndexType))
+
+    traits = traits_def(Pure())
+
+    assembly_format = "$input attr-dict `:` type($input) `to` type($result)"
+
+    def __init__(self, input_arg: SSAValue | Operation, target_type: Attribute):
+        super().__init__(operands=[input_arg], result_types=[target_type])
+
+    def verify_(self) -> None:
+        it = IndexType
+        # exactly one of input or result must be of IndexType, no more, no less.
+        if not isinstance(self.input.type, it) ^ isinstance(self.result.type, it):
+            raise VerifyException(
+                f"'arith.index_castui' op operand type '{self.input.type}' and result "
+                f"type '{self.input.type}' are cast incompatible"
+            )
+
+
 class FloatingPointToIntegerBaseOp(IRDLOperation, abc.ABC):
     input = operand_def(AnyFloatConstr)
     result = result_def(IntegerType)
@@ -1339,10 +1371,19 @@ class TruncFOp(IRDLOperation):
     input = operand_def(AnyFloatConstr)
     result = result_def(AnyFloatConstr)
 
+    roundingmode = prop_def(
+        IntegerAttr, default_value=IntegerAttr.from_int_and_width(0, 32)
+    )
+    fastmath = prop_def(FastMathFlagsAttr, default_value=FastMathFlagsAttr("none"))
+
     def __init__(self, op: SSAValue | Operation, target_type: AnyFloat):
         super().__init__(operands=[op], result_types=[target_type])
 
-    assembly_format = "$input attr-dict `:` type($input) `to` type($result)"
+    assembly_format = (
+        "$input (`roundingmode` `` $roundingmode^)? "
+        "(`fastmath` `` $fastmath^)? "
+        "attr-dict `:` type($input) `to` type($result)"
+    )
 
     traits = traits_def(Pure())
 
@@ -1447,6 +1488,7 @@ Arith = Dialect(
         MulfOp,
         DivfOp,
         NegfOp,
+        RemfOp,
         # Comparison/Condition
         CmpiOp,
         CmpfOp,
@@ -1467,6 +1509,7 @@ Arith = Dialect(
         # Casts
         BitcastOp,
         IndexCastOp,
+        IndexCastUIOp,
         FPToSIOp,
         FPToUIOp,
         SIToFPOp,
