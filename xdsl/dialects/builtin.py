@@ -16,7 +16,6 @@ from typing import (
     TypeAlias,
     cast,
     overload,
-    Any,
 )
 
 from immutabledict import immutabledict

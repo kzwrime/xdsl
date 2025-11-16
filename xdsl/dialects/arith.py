@@ -249,7 +249,7 @@ class SignlessIntegerBinaryOperation(IRDLOperation, HasFolderInterface, abc.ABC)
     ):
         if isinstance(operand2, int):
             o1_type = SSAValue.get(operand1).type
-            assert isa(o1_type, IndexType) or isa(o1_type, IntegerType) 
+            assert isa(o1_type, IndexType) or isa(o1_type, IntegerType)
             operand2 = ConstantOp(IntegerAttr(operand2, o1_type))
         if result_type is None:
             result_type = SSAValue.get(operand1).type
@@ -302,7 +302,7 @@ class SignlessIntegerBinaryOperationWithOverflow(
     ):
         if isinstance(operand2, int):
             o1_type = SSAValue.get(operand1).type
-            assert isa(o1_type, IndexType) or isa(o1_type, IntegerType) 
+            assert isa(o1_type, IndexType) or isa(o1_type, IntegerType)
             operand2 = ConstantOp(IntegerAttr(operand2, o1_type))
         if result_type is None:
             result_type = SSAValue.get(operand1).type
