@@ -246,9 +246,13 @@ class SignlessIntegerBinaryOperation(IRDLOperation, HasFolderInterface, abc.ABC)
     def __init__(
         self,
         operand1: Operation | SSAValue,
-        operand2: Operation | SSAValue,
+        operand2: Operation | SSAValue | int,
         result_type: Attribute | None = None,
     ):
+        if isinstance(operand2, int):
+            o1_type = SSAValue.get(operand1).type
+            assert isa(o1_type, IndexType) or isa(o1_type, IntegerType)
+            operand2 = ConstantOp(IntegerAttr(operand2, o1_type))
         if result_type is None:
             result_type = SSAValue.get(operand1).type
         super().__init__(operands=[operand1, operand2], result_types=[result_type])
@@ -294,10 +298,14 @@ class SignlessIntegerBinaryOperationWithOverflow(
     def __init__(
         self,
         operand1: Operation | SSAValue,
-        operand2: Operation | SSAValue,
+        operand2: Operation | SSAValue | int,
         result_type: Attribute | None = None,
         overflow: IntegerOverflowAttr = IntegerOverflowAttr("none"),
     ):
+        if isinstance(operand2, int):
+            o1_type = SSAValue.get(operand1).type
+            assert isa(o1_type, IndexType) or isa(o1_type, IntegerType)
+            operand2 = ConstantOp(IntegerAttr(operand2, o1_type))
         if result_type is None:
             result_type = SSAValue.get(operand1).type
         IRDLOperation.__init__(
