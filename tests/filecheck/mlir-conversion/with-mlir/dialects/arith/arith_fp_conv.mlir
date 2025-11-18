@@ -15,6 +15,6 @@
 // CHECK:        "arith.extf"(%0) : (f16) -> f32
 // CHECK:        "arith.extf"(%0) : (f16) -> f64
 // CHECK:        "arith.extf"(%1) : (f32) -> f64
-// CHECK:        "arith.truncf"(%1) : (f32) -> f16
-// CHECK:        "arith.truncf"(%2) : (f64) -> f32
-// CHECK:        "arith.truncf"(%2) : (f64) -> f16
+// CHECK:        "arith.truncf"(%1) <{roundingmode = 0 : i32, fastmath = #arith.fastmath<none>}> : (f32) -> f16
+// CHECK:        "arith.truncf"(%2) <{roundingmode = 0 : i32, fastmath = #arith.fastmath<none>}> : (f64) -> f32
+// CHECK:        "arith.truncf"(%2) <{roundingmode = 0 : i32, fastmath = #arith.fastmath<none>}> : (f64) -> f16
