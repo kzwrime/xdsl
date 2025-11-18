@@ -739,6 +739,18 @@ class IntegerType(
         return v
 
     @property
+    def signless(self) -> bool:
+        return self.signedness.data == Signedness.SIGNLESS
+
+    @property
+    def signed(self) -> bool:
+        return self.signedness.data == Signedness.SIGNED
+
+    @property
+    def unsigned(self) -> bool:
+        return self.signedness.data == Signedness.UNSIGNED
+
+    @property
     def bitwidth(self) -> int:
         return self.width.data
 
@@ -1031,7 +1043,7 @@ class BFloat16Type(ParametrizedAttribute, _FloatType):
 
     @property
     def format(self) -> str:
-        raise NotImplementedError()
+        return "<e"
 
 
 @irdl_attr_definition

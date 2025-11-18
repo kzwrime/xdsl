@@ -77,8 +77,7 @@ def test_FloatType_bitwidths():
 
 
 def test_FloatType_formats():
-    with pytest.raises(NotImplementedError):
-        bf16.format
+    assert bf16.format == "<e"
     assert f16.format == "<e"
     assert f32.format == "<f"
     assert f64.format == "<d"
