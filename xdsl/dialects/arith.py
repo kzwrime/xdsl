@@ -8,15 +8,18 @@ from xdsl.dialect_interfaces.constant_materialization import (
     ConstantMaterializationInterface,
 )
 from xdsl.dialects.builtin import (
-    AnyFloat,
     AnyFloatConstr,
+    BFloat16Type,
     ContainerOf,
+    ContainerType,
     DenseIntOrFPElementsAttr,
     DenseResourceAttr,
     FixedBitwidthType,
     Float16Type,
     Float32Type,
     Float64Type,
+    Float80Type,
+    Float128Type,
     FloatAttr,
     IndexType,
     IndexTypeConstr,
@@ -44,7 +47,6 @@ from xdsl.irdl import (
     IRDLOperation,
     ParamAttrConstraint,
     VarConstraint,
-    base,
     irdl_attr_definition,
     irdl_op_definition,
     operand_def,
@@ -67,10 +69,14 @@ from xdsl.utils.hints import isa
 from xdsl.utils.str_enum import StrEnum
 from xdsl.utils.type import get_element_type_or_self, have_compatible_shape
 
-boolLike = ContainerOf(IntegerType(1))
+boolLike = ContainerOf(elem_constr=IntegerType(1))
+IntegerTypeLike = ContainerOf(IntegerType)
 signlessIntegerLike = ContainerOf(AnyOf([IntegerType, IndexType]))
-floatingPointLike = ContainerOf(AnyOf([Float16Type, Float32Type, Float64Type]))
-
+floatingPointLike = ContainerOf(
+    AnyOf(
+        [BFloat16Type, Float16Type, Float32Type, Float64Type, Float80Type, Float128Type]
+    )
+)
 
 CMPI_COMPARISON_OPERATIONS = [
     "eq",
@@ -862,7 +868,7 @@ class CmpiOp(ComparisonOperation):
     predicate = prop_def(IntegerAttr)
     lhs = operand_def(signlessIntegerLike)
     rhs = operand_def(signlessIntegerLike)
-    result = result_def(IntegerType(1))
+    result = result_def(boolLike)
 
     traits = traits_def(CmpiHasCanonicalizationPatterns(), Pure())
 
@@ -955,7 +961,7 @@ class CmpfOp(ComparisonOperation):
     lhs = operand_def(floatingPointLike)
     rhs = operand_def(floatingPointLike)
     fastmath = prop_def(FastMathFlagsAttr, default_value=FastMathFlagsAttr("none"))
-    result = result_def(IntegerType(1))
+    result = result_def(boolLike)
 
     traits = traits_def(Pure())
 
@@ -1064,7 +1070,7 @@ class SelectOp(IRDLOperation):
     name = "arith.select"
 
     _T: ClassVar = VarConstraint("_T", AnyAttr())
-    cond = operand_def(IntegerType(1))
+    cond = operand_def(boolLike)
     lhs = operand_def(_T)
     rhs = operand_def(_T)
     result = result_def(_T)
@@ -1082,7 +1088,41 @@ class SelectOp(IRDLOperation):
             operands=[operand1, operand2, operand3], result_types=[operand2.type]
         )
 
-    assembly_format = "$cond `,` $lhs `,` $rhs attr-dict `:` type($result)"
+    # TODO: How to write ?
+    # assembly_format = "$cond `,` $lhs `,` $rhs attr-dict `:` type($result)"
+
+    @classmethod
+    def parse(cls, parser: Parser):
+        operands = parser.parse_comma_separated_list(
+            parser.Delimiter.NONE,
+            parser.parse_unresolved_operand,
+        )
+        assert len(operands) == 3
+        parser.parse_punctuation(":")
+        types = parser.parse_comma_separated_list(
+            parser.Delimiter.NONE,
+            parser.parse_type,
+        )
+        assert len(types) in (1, 2)
+        if len(types) == 1:
+            cond = parser.resolve_operand(operands[0], IntegerType(1))
+        else:
+            cond = parser.resolve_operand(operands[0], types[0])
+        result_type = types[-1]
+        (lhs, rhs) = parser.resolve_operands(
+            operands[1:3], 2 * [result_type], parser.pos
+        )
+        return cls(cond, lhs, rhs)
+
+    def print(self, printer: Printer):
+        printer.print_string(" ")
+
+        printer.print_list((self.cond, self.lhs, self.rhs), printer.print_operand)
+        printer.print_string(" : ")
+        if self.cond.type != IntegerType(1):
+            printer.print_attribute(self.cond.type)
+            printer.print_string(", ")
+        printer.print_attribute(self.result.type)
 
 
 @irdl_op_definition
@@ -1259,9 +1299,9 @@ class BitcastOp(IRDLOperation):
 class IndexCastOp(IRDLOperation):
     name = "arith.index_cast"
 
-    input = operand_def(base(IntegerType) | base(IndexType))
+    input = operand_def(signlessIntegerLike)
 
-    result = result_def(base(IntegerType) | base(IndexType))
+    result = result_def(signlessIntegerLike)
 
     traits = traits_def(Pure())
 
@@ -1271,12 +1311,31 @@ class IndexCastOp(IRDLOperation):
         super().__init__(operands=[input_arg], result_types=[target_type])
 
     def verify_(self) -> None:
+        assert not (
+            isinstance(self.input.type, ContainerType)
+            ^ isinstance(self.result.type, ContainerType)
+        )
+
         it = IndexType
         # exactly one of input or result must be of IndexType, no more, no less.
-        if not isinstance(self.input.type, it) ^ isinstance(self.result.type, it):
+        if isinstance(self.input.type, ContainerType) and isa(
+            self.result.type, ContainerType
+        ):
+            if not (
+                isinstance(self.input.type.get_element_type(), it)
+                ^ isinstance(self.result.type.get_element_type(), it)
+            ):
+                raise VerifyException(
+                    f"'arith.index_cast' op operand type "
+                    f"'{self.input.type}' ('{self.input.type.get_element_type()}') "
+                    f"and result type "
+                    f"'{self.result.type}' ('{self.result.type.get_element_type()}') "
+                    f"are cast incompatible"
+                )
+        elif not (isinstance(self.input.type, it) ^ isinstance(self.result.type, it)):
             raise VerifyException(
                 f"'arith.index_cast' op operand type '{self.input.type}' and result "
-                f"type '{self.input.type}' are cast incompatible"
+                f"type '{self.result.type}' are cast incompatible"
             )
 
 
@@ -1284,9 +1343,9 @@ class IndexCastOp(IRDLOperation):
 class IndexCastUIOp(IRDLOperation):
     name = "arith.index_castui"
 
-    input = operand_def(base(IntegerType) | base(IndexType))
+    input = operand_def(signlessIntegerLike)
 
-    result = result_def(base(IntegerType) | base(irdl=IndexType))
+    result = result_def(signlessIntegerLike)
 
     traits = traits_def(Pure())
 
@@ -1296,24 +1355,43 @@ class IndexCastUIOp(IRDLOperation):
         super().__init__(operands=[input_arg], result_types=[target_type])
 
     def verify_(self) -> None:
+        assert not (
+            isinstance(self.input.type, ContainerType)
+            ^ isinstance(self.result.type, ContainerType)
+        )
+
         it = IndexType
         # exactly one of input or result must be of IndexType, no more, no less.
-        if not isinstance(self.input.type, it) ^ isinstance(self.result.type, it):
+        if isinstance(self.input.type, ContainerType) and isa(
+            self.result.type, ContainerType
+        ):
+            if not (
+                isinstance(self.input.type.get_element_type(), it)
+                ^ isinstance(self.result.type.get_element_type(), it)
+            ):
+                raise VerifyException(
+                    f"'arith.index_cast' op operand type "
+                    f"'{self.input.type}' ('{self.input.type.get_element_type()}') "
+                    f"and result type "
+                    f"'{self.result.type}' ('{self.result.type.get_element_type()}') "
+                    f"are cast incompatible"
+                )
+        elif not (isinstance(self.input.type, it) ^ isinstance(self.result.type, it)):
             raise VerifyException(
-                f"'arith.index_castui' op operand type '{self.input.type}' and result "
-                f"type '{self.input.type}' are cast incompatible"
+                f"'arith.index_cast' op operand type '{self.input.type}' and result "
+                f"type '{self.result.type}' are cast incompatible"
             )
 
 
 class FloatingPointToIntegerBaseOp(IRDLOperation, abc.ABC):
-    input = operand_def(AnyFloatConstr)
-    result = result_def(IntegerType)
+    input = operand_def(floatingPointLike)
+    result = result_def(IntegerTypeLike)
 
     assembly_format = "$input attr-dict `:` type($input) `to` type($result)"
 
     traits = traits_def(Pure())
 
-    def __init__(self, op: SSAValue | Operation, target_type: IntegerType):
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
 
 
@@ -1328,14 +1406,14 @@ class FPToUIOp(FloatingPointToIntegerBaseOp):
 
 
 class IntegerToFloatingPointBaseOp(IRDLOperation, abc.ABC):
-    input = operand_def(IntegerType)
-    result = result_def(AnyFloatConstr)
+    input = operand_def(IntegerTypeLike)
+    result = result_def(floatingPointLike)
 
     assembly_format = "$input attr-dict `:` type($input) `to` type($result)"
 
     traits = traits_def(Pure())
 
-    def __init__(self, op: SSAValue | Operation, target_type: AnyFloat):
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
 
 
@@ -1353,10 +1431,10 @@ class UIToFPOp(IntegerToFloatingPointBaseOp):
 class ExtFOp(IRDLOperation):
     name = "arith.extf"
 
-    input = operand_def(AnyFloatConstr)
-    result = result_def(AnyFloatConstr)
+    input = operand_def(floatingPointLike)
+    result = result_def(floatingPointLike)
 
-    def __init__(self, op: SSAValue | Operation, target_type: AnyFloat):
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
 
     assembly_format = "$input attr-dict `:` type($input) `to` type($result)"
@@ -1368,32 +1446,16 @@ class ExtFOp(IRDLOperation):
 class TruncFOp(IRDLOperation):
     name = "arith.truncf"
 
-    input = operand_def(AnyFloatConstr)
-    result = result_def(AnyFloatConstr)
+    input = operand_def(floatingPointLike)
+    result = result_def(floatingPointLike)
 
     roundingmode = prop_def(
         IntegerAttr, default_value=IntegerAttr.from_int_and_width(0, 32)
     )
     fastmath = prop_def(FastMathFlagsAttr, default_value=FastMathFlagsAttr("none"))
 
-    def __init__(
-        self,
-        input: Operation | SSAValue,
-        target_type: AnyFloat,
-        roundingmode: IntegerAttr | None = None,
-        fastmath: FastMathFlagsAttr | None = None,
-    ):
-        input = SSAValue.get(input)
-        attrs: dict[str, Attribute] = {}
-        if roundingmode:
-            attrs["roundingmode"] = roundingmode
-        if fastmath:
-            attrs["fastmath"] = fastmath
-        super().__init__(
-            attributes=attrs,
-            operands=[input],
-            result_types=[target_type],
-        )
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
+        super().__init__(operands=[op], result_types=[target_type])
 
     assembly_format = (
         "$input (`roundingmode` `` $roundingmode^)? "
@@ -1408,15 +1470,29 @@ class TruncFOp(IRDLOperation):
 class TruncIOp(IRDLOperation):
     name = "arith.trunci"
 
-    input = operand_def(IntegerType)
-    result = result_def(IntegerType)
+    input = operand_def(IntegerTypeLike)
+    result = result_def(IntegerTypeLike)
 
-    def __init__(self, op: SSAValue | Operation, target_type: IntegerType):
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
 
     def verify_(self) -> None:
-        assert isa(self.input.type, IntegerType)
-        if not self.result.type.width.data < self.input.type.width.data:
+        input_type = self.input.type
+        result_type = self.result.type
+        if isa(input_type, IntegerType):
+            assert isa(result_type, IntegerType)
+        elif isa(self.input.type, ContainerType):
+            assert isa(self.result.type, ContainerType)
+            input_type = self.input.type.get_element_type()
+            result_type = self.result.type.get_element_type()
+            assert isa(input_type, IntegerType)
+            assert isa(result_type, hint=IntegerType)
+        else:
+            raise VerifyException(
+                "Expected an integer type or a integer container type"
+            )
+
+        if not result_type.width.data < input_type.width.data:
             raise VerifyException(
                 "Destination bit-width must be smaller than the input bit-width"
             )
@@ -1430,15 +1506,29 @@ class TruncIOp(IRDLOperation):
 class ExtSIOp(IRDLOperation):
     name = "arith.extsi"
 
-    input = operand_def(IntegerType)
-    result = result_def(IntegerType)
+    input = operand_def(IntegerTypeLike)
+    result = result_def(IntegerTypeLike)
 
-    def __init__(self, op: SSAValue | Operation, target_type: IntegerType):
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
 
     def verify_(self) -> None:
-        assert isa(self.input.type, IntegerType)
-        if not self.result.type.width.data > self.input.type.width.data:
+        input_type = self.input.type
+        result_type = self.result.type
+        if isa(input_type, IntegerType):
+            assert isa(result_type, IntegerType)
+        elif isa(self.input.type, ContainerType):
+            assert isa(self.result.type, ContainerType)
+            input_type = self.input.type.get_element_type()
+            result_type = self.result.type.get_element_type()
+            assert isa(input_type, IntegerType)
+            assert isa(result_type, IntegerType)
+        else:
+            raise VerifyException(
+                "Expected an integer type or a integer container type"
+            )
+
+        if not result_type.width.data > input_type.width.data:
             raise VerifyException(
                 "Destination bit-width must be larger than the input bit-width"
             )
@@ -1450,15 +1540,29 @@ class ExtSIOp(IRDLOperation):
 class ExtUIOp(IRDLOperation):
     name = "arith.extui"
 
-    input = operand_def(IntegerType)
-    result = result_def(IntegerType)
+    input = operand_def(IntegerTypeLike)
+    result = result_def(IntegerTypeLike)
 
-    def __init__(self, op: SSAValue | Operation, target_type: IntegerType):
+    def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
 
     def verify_(self) -> None:
-        assert isa(self.input.type, IntegerType)
-        if not self.result.type.width.data > self.input.type.width.data:
+        input_type = self.input.type
+        result_type = self.result.type
+        if isa(input_type, IntegerType):
+            assert isa(result_type, IntegerType)
+        elif isa(self.input.type, ContainerType):
+            assert isa(self.result.type, ContainerType)
+            input_type = self.input.type.get_element_type()
+            result_type = self.result.type.get_element_type()
+            assert isa(input_type, IntegerType)
+            assert isa(result_type, IntegerType)
+        else:
+            raise VerifyException(
+                "Expected an integer type or a integer container type"
+            )
+
+        if not result_type.width.data > input_type.width.data:
             raise VerifyException(
                 "Destination bit-width must be larger than the input bit-width"
             )
