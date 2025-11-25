@@ -1,7 +1,7 @@
 // RUN: mlir-opt %s | mlir-opt | FileCheck %s
 // RUN: mlir-opt %s --mlir-print-op-generic | mlir-opt | FileCheck %s
 
-// Copy from @llvmorg-20.1.7 llvm-project/mlir/test/Dialect/Arith/ops.mlir
+// Copy from @llvmorg-21.1.1 llvm-project/mlir/test/Dialect/Arith/ops.mlir
 
 // CHECK-LABEL: test_addi
 func.func @test_addi(%arg0 : i64, %arg1 : i64) -> i64 {
@@ -1161,5 +1161,7 @@ func.func @intflags_func(%arg0: i64, %arg1: i64) {
   %2 = arith.muli %arg0, %arg1 overflow<nsw, nuw> : i64
   // CHECK: %{{.*}} = arith.shli %{{.*}}, %{{.*}} overflow<nsw, nuw> : i64
   %3 = arith.shli %arg0, %arg1 overflow<nsw, nuw> : i64
+  // CHECK: %{{.*}} = arith.trunci %{{.*}} overflow<nsw, nuw> : i64 to i32
+  %4 = arith.trunci %arg0 overflow<nsw, nuw> : i64 to i32
   return
 }

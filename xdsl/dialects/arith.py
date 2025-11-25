@@ -1472,6 +1472,11 @@ class TruncIOp(IRDLOperation):
 
     input = operand_def(IntegerTypeLike)
     result = result_def(IntegerTypeLike)
+    overflowFlags = prop_def(
+        IntegerOverflowAttr,
+        default_value=IntegerOverflowAttr("none"),
+        prop_name="overflowFlags",
+    )
 
     def __init__(self, op: SSAValue | Operation, target_type: Attribute):
         super().__init__(operands=[op], result_types=[target_type])
@@ -1497,7 +1502,7 @@ class TruncIOp(IRDLOperation):
                 "Destination bit-width must be smaller than the input bit-width"
             )
 
-    assembly_format = "$input attr-dict `:` type($input) `to` type($result)"
+    assembly_format = "$input (`overflow` `` $overflowFlags^)? attr-dict `:` type($input) `to` type($result)"
 
     traits = traits_def(Pure())
 
